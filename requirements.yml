@@ -1,0 +1,3 @@
+collections:
+  - name: qlik.enterprise_manager
+    version: ">=1.0.0"

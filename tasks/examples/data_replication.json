@@ -1,0 +1,56 @@
+{
+  "name": "DataReplication",
+  "description": "Simple data replication from Oracle to Kafka",
+  "cmd.replication_definition": {
+    "tasks": [
+      {
+        "task": {
+          "name": "DataReplication",
+          "source_name": "OracleSource",
+          "target_names": ["KafkaTarget"]
+        },
+        "source": {
+          "rep_source": {
+            "source_name": "OracleSource",
+            "database_name": "OracleSource"
+          },
+          "source_tables": {
+            "name": "OracleSource"
+          }
+        },
+        "targets": [
+          {
+            "rep_target": {
+              "target_name": "KafkaTarget",
+              "target_state": "ENABLED",
+              "database_name": "KafkaTarget"
+            }
+          }
+        ],
+        "task_settings": {
+          "source_settings": {},
+          "target_settings": {
+            "queue_settings": {
+              "message_shape": {},
+              "key_shape": {}
+            },
+            "ftm_settings": {}
+          },
+          "sorter_settings": {
+            "local_transactions_storage": {}
+          },
+          "common_settings": {
+            "change_table_settings": {
+              "header_columns_settings": {}
+            }
+          }
+        }
+      }
+    ],
+    "databases": []
+  },
+  "metadata": {
+    "imported_from": "example",
+    "imported_at": "2024-01-01T00:00:00Z"
+  }
+}

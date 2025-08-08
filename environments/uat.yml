@@ -1,0 +1,23 @@
+---
+# UAT Environment Configuration
+all:
+  hosts:
+    qem-uat:
+      ansible_host: localhost
+      ansible_connection: local
+      
+  vars:
+    # Environment settings
+    environment_name: uat
+    
+    # QEM Connection (using generic environment variables)
+    qem_hostname: "{{ lookup('env', 'QEM_HOST') }}"
+    qem_username: "{{ lookup('env', 'QEM_USER') }}"
+    qem_password: "{{ lookup('env', 'QEM_PASSWORD') }}"
+    qem_domain: "{{ lookup('env', 'QEM_DOMAIN') }}"
+    qem_verify_certificate: false
+    
+    # Replicate servers in this environment
+    replicate_servers:
+      - "Replicate-UAT-01"
+      - "Replicate-UAT-02"

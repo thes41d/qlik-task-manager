@@ -1,0 +1,115 @@
+# GitLab CI/CD Pipeline for Qlik Enterprise Manager - Tasks Only
+# Deployment Strategy:
+# - Validate: On every push and merge request
+# - UAT: On push to main branch
+# - Production: Only on release tags (v*.*.*)
+# Note: Endpoints are created in QEM UI, only tasks are managed via GitOps
+
+stages:
+  - validate
+  - deploy-uat
+  - deploy-prd
+
+variables:
+  # These remain the same across all environments
+  ANSIBLE_CONFIG: "ansible.cfg"
+  ANSIBLE_HOST_KEY_CHECKING: "false"
+
+# Validation stage - runs on every push and merge request
+validate:
+  stage: validate
+  image: python:3.11-slim
+  before_script:
+    - pip install ansible
+    - ansible-galaxy collection install qlik.enterprise_manager
+  script:
+    - echo "🔍 Validating Ansible playbooks syntax"
+    - ansible-playbook --syntax-check playbooks/import-tasks.yml
+    - ansible-playbook --syntax-check playbooks/deploy-tasks.yml
+    - echo "✅ All playbooks are syntactically valid"
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "push"'           # On every push
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'  # On merge requests
+
+# UAT Deployment
+deploy-uat:
+  stage: deploy-uat
+  image: python:3.11-slim
+  environment: 
+    name: uat
+    url: https://qem-uat.company.com
+  variables:
+    # GitLab sets these per environment automatically
+    QEM_HOST: $UAT_QEM_HOST           # Set in GitLab environment variables
+    QEM_USER: $UAT_QEM_USER           # Set in GitLab environment variables  
+    QEM_PASSWORD: $UAT_QEM_PASSWORD   # Set in GitLab environment variables (masked)
+    QEM_DOMAIN: $UAT_QEM_DOMAIN       # Set in GitLab environment variables
+  before_script:
+    - pip install ansible
+    - ansible-galaxy collection install qlik.enterprise_manager
+  script:
+    - echo "🚀 Deploying tasks to UAT environment"
+    - echo "QEM Host: $QEM_HOST"
+    - echo "QEM User: $QEM_USER"
+    - echo "QEM Domain: $QEM_DOMAIN"
+    - echo "Note: Endpoints are managed through QEM UI"
+    - ansible-playbook playbooks/deploy-tasks.yml -e environment=uat -v
+    - echo "✅ UAT deployment completed"
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+  allow_failure: false
+
+# Production Deployment - Only on release tags
+deploy-prd:
+  stage: deploy-prd
+  image: python:3.11-slim
+  environment:
+    name: production
+    url: https://qem-prd.company.com
+  variables:
+    # GitLab sets these per environment automatically
+    QEM_HOST: $PRD_QEM_HOST           # Set in GitLab environment variables
+    QEM_USER: $PRD_QEM_USER           # Set in GitLab environment variables
+    QEM_PASSWORD: $PRD_QEM_PASSWORD   # Set in GitLab environment variables (masked)
+    QEM_DOMAIN: $PRD_QEM_DOMAIN       # Set in GitLab environment variables
+  before_script:
+    - pip install ansible
+    - ansible-galaxy collection install qlik.enterprise_manager
+  script:
+    - echo "🚀 Deploying RELEASE $CI_COMMIT_TAG to PRODUCTION environment"
+    - echo "Release Tag: $CI_COMMIT_TAG"
+    - echo "QEM Host: $QEM_HOST"
+    - echo "QEM User: $QEM_USER" 
+    - echo "QEM Domain: $QEM_DOMAIN"
+    - echo "Note: Endpoints are managed through QEM UI"
+    - ansible-playbook playbooks/deploy-tasks.yml -e environment=prd -v
+    - echo "✅ Production deployment completed for release $CI_COMMIT_TAG"
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/    # Only on version tags (v1.0.0, v1.2.3, etc.)
+  allow_failure: false
+
+# Optional: Import tasks job (manual trigger)
+import-tasks:
+  stage: validate
+  image: python:3.11-slim
+  environment: 
+    name: uat
+  variables:
+    QEM_HOST: $UAT_QEM_HOST
+    QEM_USER: $UAT_QEM_USER
+    QEM_PASSWORD: $UAT_QEM_PASSWORD
+    QEM_DOMAIN: $UAT_QEM_DOMAIN
+  before_script:
+    - pip install ansible
+    - ansible-galaxy collection install qlik.enterprise_manager
+  script:
+    - echo "📥 Importing tasks from Qlik UI"
+    - ansible-playbook playbooks/import-tasks.yml -e environment=uat -v
+    - echo "✅ Tasks imported - commit these changes to Git"
+  artifacts:
+    paths:
+      - tasks/
+    expire_in: 1 day
+  rules:
+    - when: manual
+  allow_failure: true

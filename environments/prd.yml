@@ -1,0 +1,24 @@
+---
+# Production Environment Configuration
+all:
+  hosts:
+    qem-prd:
+      ansible_host: localhost
+      ansible_connection: local
+      
+  vars:
+    # Environment settings
+    environment_name: prd
+    
+    # QEM Connection (using generic environment variables)
+    qem_hostname: "{{ lookup('env', 'QEM_HOST') }}"
+    qem_username: "{{ lookup('env', 'QEM_USER') }}"
+    qem_password: "{{ lookup('env', 'QEM_PASSWORD') }}"
+    qem_domain: "{{ lookup('env', 'QEM_DOMAIN') }}"
+    qem_verify_certificate: true
+    
+    # Replicate servers in this environment
+    replicate_servers:
+      - "Replicate-PRD-01"
+      - "Replicate-PRD-02"
+      - "Replicate-PRD-03"

@@ -1,0 +1,87 @@
+---
+# Import Tasks from Qlik Enterprise Manager
+# Usage: ansible-playbook playbooks/import-tasks.yml -e environment=uat
+
+- name: Import Tasks from QEM
+  hosts: all
+  gather_facts: no
+  
+  vars:
+    output_directory: "tasks"
+    
+  tasks:
+    - name: Validate required environment variable
+      ansible.builtin.fail:
+        msg: "Please specify environment: -e environment=uat or -e environment=prd"
+      when: environment is not defined
+    
+    - name: Validate QEM connection settings
+      ansible.builtin.assert:
+        that:
+          - qem_hostname is defined and qem_hostname != ""
+          - qem_username is defined and qem_username != ""
+          - qem_password is defined and qem_password != ""
+        fail_msg: "QEM connection variables not set. Please set QEM_HOST, QEM_USER, QEM_PASSWORD environment variables"
+
+    - name: Display connection info
+      ansible.builtin.debug:
+        msg: 
+          - "Importing tasks from: {{ qem_hostname }}"
+          - "Environment: {{ environment_name }}"
+          - "Output directory: {{ output_directory }}"
+
+    - name: Get all tasks from QEM
+      qlik.enterprise_manager.qem_task_info:
+        qem_hostname: "{{ qem_hostname }}"
+        qem_domain: "{{ qem_domain }}"
+        qem_username: "{{ qem_username }}"
+        qem_password: "{{ qem_password }}"
+        qem_verify_certificate: "{{ qem_verify_certificate }}"
+        server: "{{ item }}"
+      register: task_results
+      loop: "{{ replicate_servers }}"
+      delegate_to: localhost
+
+    - name: Create output directory
+      ansible.builtin.file:
+        path: "{{ output_directory }}"
+        state: directory
+        mode: '0755'
+      delegate_to: localhost
+      run_once: true
+
+    - name: Save task definitions
+      ansible.builtin.copy:
+        content: |
+          {
+            "name": "{{ task.name }}",
+            "description": "{{ task.description | default('Imported from ' + environment_name + ' environment') }}",
+            "cmd.replication_definition": {{ task['cmd.replication_definition'] | to_json }},
+            "metadata": {
+              "imported_from": "{{ environment_name }}",
+              "imported_at": "{{ ansible_date_time.iso8601 }}",
+              "source_server": "{{ task.server | default('unknown') }}",
+              "original_name": "{{ task.name }}"
+            }
+          }
+        dest: "{{ output_directory }}/{{ task.name | lower | regex_replace('[^a-z0-9]', '_') }}.json"
+        mode: '0644'
+      loop: "{{ task_results.results | map(attribute='qem_tasks') | flatten | list }}"
+      loop_control:
+        loop_var: task
+      when: task_results.results | length > 0
+      delegate_to: localhost
+
+    - name: Display import summary
+      ansible.builtin.debug:
+        msg:
+          - "Import completed successfully!"
+          - "Tasks imported: {{ task_results.results | map(attribute='qem_tasks') | flatten | list | length }}"
+          - "Files saved to: {{ output_directory }}/"
+          - ""
+          - "Next steps:"
+          - "1. Review the imported task files"
+          - "2. Commit to Git: git add {{ output_directory }}/ && git commit -m 'Import tasks from {{ environment_name }}'"
+          - "3. Deploy: ansible-playbook playbooks/deploy-tasks.yml -e environment={{ environment_name }}"
+          - ""
+          - "Note: Endpoints are managed through the QEM UI and will be referenced by tasks"

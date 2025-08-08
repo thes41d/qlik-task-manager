@@ -1,0 +1,88 @@
+---
+# Deploy Tasks to QEM Environment
+# Usage: ansible-playbook playbooks/deploy-tasks.yml -e environment=uat
+
+- name: Deploy Tasks to QEM
+  hosts: all
+  gather_facts: no
+  
+  vars:
+    tasks_directory: "tasks"
+    
+  tasks:
+    - name: Validate required environment variable
+      ansible.builtin.fail:
+        msg: "Please specify environment: -e environment=uat or -e environment=prd"
+      when: environment is not defined
+
+    - name: Validate QEM connection settings
+      ansible.builtin.assert:
+        that:
+          - qem_hostname is defined and qem_hostname != ""
+          - qem_username is defined and qem_username != ""
+          - qem_password is defined and qem_password != ""
+        fail_msg: "QEM connection variables not set. Please set QEM_*_HOST, QEM_*_USER, QEM_*_PASS environment variables"
+
+    - name: Display deployment info
+      ansible.builtin.debug:
+        msg: 
+          - "Deploying tasks to: {{ qem_hostname }}"
+          - "Environment: {{ environment_name }}"
+          - "Target servers: {{ replicate_servers | join(', ') }}"
+
+    - name: Find task definition files
+      ansible.builtin.find:
+        paths: "{{ tasks_directory }}"
+        patterns: "*.json"
+      register: task_files
+      delegate_to: localhost
+
+    - name: Validate task files found
+      ansible.builtin.fail:
+        msg: "No task definition files found in {{ tasks_directory }}/"
+      when: task_files.files | length == 0
+
+    - name: Deploy each task
+      block:
+        - name: Load task definition
+          ansible.builtin.include_vars:
+            file: "{{ task_file.path }}"
+            name: task_def
+          delegate_to: localhost
+
+        - name: Display task being deployed
+          ansible.builtin.debug:
+            msg: "Deploying task: {{ task_def.name }}"
+
+        - name: Deploy task to each server
+          qlik.enterprise_manager.qem_task:
+            qem_hostname: "{{ qem_hostname }}"
+            qem_domain: "{{ qem_domain }}"
+            qem_username: "{{ qem_username }}"
+            qem_password: "{{ qem_password }}"
+            qem_verify_certificate: "{{ qem_verify_certificate }}"
+            server: "{{ server }}"
+            name: "{{ task_def.name }}"
+            definition: "{{ task_def | to_json }}"
+            state: present
+          loop: "{{ replicate_servers }}"
+          loop_control:
+            loop_var: server
+          register: deploy_result
+
+        - name: Display deployment result
+          ansible.builtin.debug:
+            msg: "✅ Task '{{ task_def.name }}' deployed successfully"
+          when: deploy_result is succeeded
+          
+      loop: "{{ task_files.files }}"
+      loop_control:
+        loop_var: task_file
+
+    - name: Display deployment summary
+      ansible.builtin.debug:
+        msg:
+          - "Task deployment completed!"
+          - "Environment: {{ environment_name }}"
+          - "Tasks processed: {{ task_files.files | length }}"
+          - "Target servers: {{ replicate_servers | length }}"
